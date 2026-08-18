@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SkillGraph — Career Path Explorer</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <div class="eyebrow">COGNODB GRAPH APPLICATION</div>
+    <h1>SkillGraph</h1>
+    <p>Explore the relationships between roles, skills, technologies and prerequisites.</p>
+  </div>
+  <span class="badge">Graph-powered</span>
+</header>
+
+<main>
+  {% if db_error %}
+  <div class="alert">Database unavailable: {{ db_error }}</div>
+  {% endif %}
+
+  <section class="grid">
+    <aside class="panel">
+      <h2>Choose a career role</h2>
+      <p class="muted">Select a role to inspect its connected skill and technology graph.</p>
+      <div class="role-list">
+        {% for role in roles %}
+        <button class="role-btn" data-slug="{{ role.slug }}">{{ role.name }}</button>
+        {% endfor %}
+      </div>
+    </aside>
+
+    <section class="panel detail">
+      <div id="empty">
+        <div class="empty-icon">↗</div>
+        <h2>Explore a role</h2>
+        <p class="muted">Choose a role on the left to load its graph relationships.</p>
+      </div>
+      <div id="content" hidden>
+        <div class="detail-head">
+          <div>
+            <div class="eyebrow">ROLE</div>
+            <h2 id="role"></h2>
+            <p id="description" class="muted"></p>
+          </div>
+        </div>
+        <div class="section">
+          <h3>Required skills</h3>
+          <div id="skills" class="chips"></div>
+        </div>
+        <div class="section">
+          <h3>Technologies</h3>
+          <div id="technologies" class="chips"></div>
+        </div>
+        <div class="section">
+          <h3>Prerequisite skills</h3>
+          <div id="prerequisites" class="chips"></div>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <section class="panel path-panel">
+    <div>
+      <div class="eyebrow">MULTI-HOP TRAVERSAL</div>
+      <h2>Find a learning path</h2>
+      <p class="muted">Start from a skill and discover prerequisite chains toward a target role.</p>
+    </div>
+    <div class="controls">
+      <select id="skillSelect"></select>
+      <select id="roleSelect">
+        {% for role in roles %}
+        <option value="{{ role.slug }}">{{ role.name }}</option>
+        {% endfor %}
+      </select>
+      <button id="pathBtn" class="primary">Find path</button>
+    </div>
+    <div id="paths" class="paths"></div>
+  </section>
+</main>
+
+<script>
+const roleButtons = document.querySelectorAll(".role-btn");
+const content = document.getElementById("content");
+const empty = document.getElementById("empty");
+
+function chips(el, values, objectMode=false) {
+  el.innerHTML = "";
+  values.forEach(v => {
+    const span = document.createElement("span");
+    span.className = "chip";
+    span.textContent = objectMode ? `${v.name}${v.level ? " · " + v.level : ""}` : v;
+    el.appendChild(span);
+  });
+}
+
+async function loadRole(slug) {
+  roleButtons.forEach(b => b.classList.toggle("active", b.dataset.slug === slug));
+  try {
+    const res = await fetch(`/api/role/${slug}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Request failed");
+    document.getElementById("role").textContent = data.role;
+    document.getElementById("description").textContent = data.description;
+    chips(document.getElementById("skills"), data.skills, true);
+    chips(document.getElementById("technologies"), data.technologies);
+    chips(document.getElementById("prerequisites"), data.prerequisites);
+    empty.hidden = true;
+    content.hidden = false;
+  } catch (e) {
+    alert(e.message);
+  }
+}
+roleButtons.forEach(b => b.addEventListener("click", () => loadRole(b.dataset.slug)));
+
+async function loadSkills() {
+  const res = await fetch("/api/skills");
+  const data = await res.json();
+  const select = document.getElementById("skillSelect");
+  select.innerHTML = data.map(x => `<option>${x.name}</option>`).join("");
+}
+document.getElementById("pathBtn").addEventListener("click", async () => {
+  const skill = document.getElementById("skillSelect").value;
+  const role = document.getElementById("roleSelect").value;
+  const box = document.getElementById("paths");
+  box.innerHTML = '<p class="muted">Searching the graph…</p>';
+  const res = await fetch(`/api/path?skill=${encodeURIComponent(skill)}&role=${encodeURIComponent(role)}`);
+  const data = await res.json();
+  if (!res.ok) { box.innerHTML = `<p class="error">${data.error}</p>`; return; }
+  if (!data.paths.length) { box.innerHTML = '<p class="muted">No prerequisite path found for this combination.</p>'; return; }
+  box.innerHTML = data.paths.map(p => `<div class="path">${p.path.map((x,i) => `<span>${x}</span>${i < p.path.length-1 ? '<b>→</b>' : ''}`).join("")}</div>`).join("");
+});
+loadSkills();
+</script>
+</body>
+</html>
